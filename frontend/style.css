@@ -569,6 +569,69 @@ tbody tr:nth-child(even):hover {
   color: var(--text-dim);
 }
 
+/* 资本运营观察保持只读并突出受限资本。 / Keep capital-operation observations read-only and restricted capital visible. */
+.capital-operation-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.capital-operation-card {
+  border-width: 1px;
+}
+.capital-operation-card.level-critical,
+.capital-operation-card.level-warning {
+  border-color: rgba(234,179,8,0.4);
+}
+.capital-operation-card.level-healthy {
+  border-color: rgba(90,154,110,0.35);
+}
+.capital-operation-heading {
+  margin-top: 12px;
+  margin-bottom: 6px;
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.capital-operation-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+.capital-operation-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.capital-operation-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) repeat(4, minmax(110px, 1fr));
+  gap: 10px;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  color: var(--text-dim);
+  font-size: 0.74rem;
+}
+.capital-operation-header {
+  min-width: 690px;
+  color: var(--text-dim);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+.capital-operation-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.capital-operation-name .badge {
+  flex: 0 0 auto;
+}
+.capital-operation-row:not(.capital-operation-header) {
+  min-width: 690px;
+}
+
 @media (max-width: 640px) {
   .stage95-card {
     padding: 12px 10px;
@@ -587,6 +650,12 @@ tbody tr:nth-child(even):hover {
   }
   .multi-strategy-table {
     min-width: 680px;
+  }
+  .capital-operation-card {
+    padding: 10px 8px;
+  }
+  .capital-operation-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .observation-chain-grid {

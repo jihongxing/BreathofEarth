@@ -30,6 +30,10 @@ AUDIT_LAYER_SEQUENCE = (
 
 DEFAULT_STAGE95_STRATEGY_ID = "production_90_10"
 
+CAPITAL_OPERATION_STATUSES = frozenset({"research_candidate"})
+CAPITAL_MODES = frozenset({"segregated", "shared_with_haircut"})
+COLLATERAL_POLICIES = frozenset({"none", "pledged_only", "no_rehypothecation"})
+
 
 @dataclass(frozen=True)
 class RiskPolicy:
@@ -85,6 +89,55 @@ class StrategyDefinition:
         }
 
 
+@dataclass(frozen=True)
+class CapitalOperationDefinition:
+    """资本运营研究策略定义 / Research-only definition for a capital operation."""
+
+    strategy_id: str
+    display_name: str
+    status: str
+    strategy_subtype: str
+    capital_domain: str
+    capital_limit: float | None
+    capital_mode: str
+    collateral_policy: str
+    margin_model: str
+    risk_factors: tuple[str, ...]
+    pnl_policy: str
+    liquidation_policy: str
+    counterparty_policy: str
+    data_policy: str
+    live_execution_allowed: bool = False
+    notes: tuple[str, ...] = ()
+    metadata: MappingProxyType[str, Any] = MappingProxyType({})
+
+    @property
+    def engine_type(self) -> str:
+        return "capital_operation"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "strategy_id": self.strategy_id,
+            "display_name": self.display_name,
+            "status": self.status,
+            "engine_type": self.engine_type,
+            "strategy_subtype": self.strategy_subtype,
+            "capital_domain": self.capital_domain,
+            "capital_limit": self.capital_limit,
+            "capital_mode": self.capital_mode,
+            "collateral_policy": self.collateral_policy,
+            "margin_model": self.margin_model,
+            "risk_factors": list(self.risk_factors),
+            "pnl_policy": self.pnl_policy,
+            "liquidation_policy": self.liquidation_policy,
+            "counterparty_policy": self.counterparty_policy,
+            "data_policy": self.data_policy,
+            "live_execution_allowed": False,
+            "notes": list(self.notes),
+            "metadata": _plain_mapping(self.metadata),
+        }
+
+
 def _frozen_mapping(values: dict[str, Any]) -> MappingProxyType[str, Any]:
     return MappingProxyType(dict(values))
 
@@ -99,6 +152,178 @@ def _plain_mapping(values: MappingProxyType[str, Any] | dict[str, Any]) -> dict[
         else:
             plain[key] = value
     return plain
+
+
+def _capital_operation(
+    *,
+    strategy_id: str,
+    display_name: str,
+    strategy_subtype: str,
+    capital_domain: str,
+    capital_limit: float | None,
+    capital_mode: str,
+    collateral_policy: str,
+    margin_model: str,
+    risk_factors: tuple[str, ...],
+    pnl_policy: str,
+    liquidation_policy: str,
+    counterparty_policy: str,
+    data_policy: str,
+    notes: tuple[str, ...] = (),
+) -> CapitalOperationDefinition:
+    """创建只读研究策略并执行 schema 校验 / Build and validate a research-only definition."""
+    definition = CapitalOperationDefinition(
+        strategy_id=strategy_id,
+        display_name=display_name,
+        status="research_candidate",
+        strategy_subtype=strategy_subtype,
+        capital_domain=capital_domain,
+        capital_limit=capital_limit,
+        capital_mode=capital_mode,
+        collateral_policy=collateral_policy,
+        margin_model=margin_model,
+        risk_factors=risk_factors,
+        pnl_policy=pnl_policy,
+        liquidation_policy=liquidation_policy,
+        counterparty_policy=counterparty_policy,
+        data_policy=data_policy,
+        live_execution_allowed=False,
+        notes=notes,
+        metadata=_frozen_mapping({}),
+    )
+    validate_capital_operation_definition(definition)
+    return definition
+
+
+def validate_capital_operation_definition(definition: CapitalOperationDefinition) -> None:
+    """校验运营策略并对不完整准入参数失败关闭 / Fail closed on malformed or live definitions."""
+    required_strings = {
+        "strategy_id": definition.strategy_id,
+        "display_name": definition.display_name,
+        "strategy_subtype": definition.strategy_subtype,
+        "capital_domain": definition.capital_domain,
+        "margin_model": definition.margin_model,
+        "pnl_policy": definition.pnl_policy,
+        "liquidation_policy": definition.liquidation_policy,
+        "counterparty_policy": definition.counterparty_policy,
+        "data_policy": definition.data_policy,
+    }
+    missing = [name for name, value in required_strings.items() if not str(value).strip()]
+    if missing:
+        raise ValueError(f"capital operation required fields are missing: {', '.join(missing)}")
+    if definition.status not in CAPITAL_OPERATION_STATUSES:
+        raise ValueError(f"{definition.strategy_id}: unsupported capital operation status: {definition.status}")
+    if definition.engine_type != "capital_operation":
+        raise ValueError(f"{definition.strategy_id}: engine_type must be capital_operation")
+    if definition.capital_limit is not None and not (0 < float(definition.capital_limit) <= 1.0):
+        raise ValueError(f"{definition.strategy_id}: capital_limit must be a fraction in (0, 1]")
+    if definition.capital_mode not in CAPITAL_MODES:
+        raise ValueError(f"{definition.strategy_id}: unsupported capital_mode: {definition.capital_mode}")
+    if definition.collateral_policy not in COLLATERAL_POLICIES:
+        raise ValueError(f"{definition.strategy_id}: unsupported collateral_policy: {definition.collateral_policy}")
+    if not definition.risk_factors or any(not str(item).strip() for item in definition.risk_factors):
+        raise ValueError(f"{definition.strategy_id}: at least one non-empty risk factor is required")
+    if len(definition.risk_factors) != len(set(definition.risk_factors)):
+        raise ValueError(f"{definition.strategy_id}: risk_factors must be unique")
+    if definition.live_execution_allowed:
+        raise ValueError(f"{definition.strategy_id}: capital operation registry cannot authorize live execution")
+
+
+CAPITAL_OPERATION_REGISTRY: MappingProxyType[str, CapitalOperationDefinition] = MappingProxyType(
+    {
+        "cash_management": _capital_operation(
+            strategy_id="cash_management",
+            display_name="Cash Management",
+            strategy_subtype="cash_ladder",
+            capital_domain="cash_and_short_duration_assets",
+            capital_limit=None,
+            capital_mode="segregated",
+            collateral_policy="none",
+            margin_model="not_applicable",
+            risk_factors=("interest_rate", "inflation", "reinvestment", "liquidity"),
+            pnl_policy="settled_interest_less_tax_fees_and_internal_capital_charge",
+            liquidation_policy="maturity_ladder_with_cash_coverage",
+            counterparty_policy="approved_deposit_or_broker_counterparty_required",
+            data_policy="instrument_terms_and_asof_yield_required",
+            notes=("Research and accounting infrastructure only; no live allocation is authorized.",),
+        ),
+        "securities_lending": _capital_operation(
+            strategy_id="securities_lending",
+            display_name="Securities Lending",
+            strategy_subtype="fully_paid_lending",
+            capital_domain="owned_security_lots",
+            capital_limit=None,
+            capital_mode="segregated",
+            collateral_policy="pledged_only",
+            margin_model="collateral_haircut_and_recall_stress",
+            risk_factors=("borrower", "collateral", "recall", "reinvestment", "tax", "liquidity"),
+            pnl_policy="settled_lending_fee_less_agent_split_tax_and_collateral_costs",
+            liquidation_policy="recall_and_return_terms_required_before_admission",
+            counterparty_policy="borrower_and_lending_agent_must_be_identified",
+            data_policy="broker_lending_terms_and_collateral_feed_required",
+            notes=("Underlying security market P&L remains in the asset ledger.",),
+        ),
+        "cash_and_carry": _capital_operation(
+            strategy_id="cash_and_carry",
+            display_name="Cash and Carry Basis",
+            strategy_subtype="spot_future_basis",
+            capital_domain="cash_security_future_margin",
+            capital_limit=None,
+            capital_mode="segregated",
+            collateral_policy="pledged_only",
+            margin_model="initial_maintenance_and_stress_margin",
+            risk_factors=("basis", "funding", "margin", "borrow", "settlement", "counterparty", "liquidity"),
+            pnl_policy="realized_basis_pnl_less_all_costs_and_capital_charge",
+            liquidation_policy="basis_widening_and_margin_gap_exit_rules_required",
+            counterparty_policy="clearing_broker_and_contract_specification_required",
+            data_policy="synchronized_spot_future_quotes_rates_and_margin_required",
+            notes=("Research only; basis convergence and capital availability are not guaranteed.",),
+        ),
+        "volatility_rebalance": _capital_operation(
+            strategy_id="volatility_rebalance",
+            display_name="Rebalancing Volatility Harvest",
+            strategy_subtype="rebalancing_volatility",
+            capital_domain="segregated_multi_asset_cash",
+            capital_limit=None,
+            capital_mode="segregated",
+            collateral_policy="none",
+            margin_model="unlevered_portfolio_stress",
+            risk_factors=("trend", "correlation", "volatility", "turnover", "liquidity"),
+            pnl_policy="incremental_rebalance_pnl_less_execution_tax_and_capital_costs",
+            liquidation_policy="fixed_rebalance_band_and_risk_freeze_rules_required",
+            counterparty_policy="custody_and_settlement_sources_required",
+            data_policy="yahoo_adj_close_clean_and_execution_cost_inputs_required",
+            notes=("This entry covers rebalancing harvest only, not short-volatility option selling.",),
+        ),
+    }
+)
+
+
+def validate_capital_operation_registry(
+    registry: MappingProxyType[str, CapitalOperationDefinition] = CAPITAL_OPERATION_REGISTRY,
+) -> None:
+    if not registry:
+        raise ValueError("capital operation registry cannot be empty")
+    for strategy_id, definition in registry.items():
+        if strategy_id != definition.strategy_id:
+            raise ValueError(f"capital operation registry key mismatch: {strategy_id} != {definition.strategy_id}")
+        validate_capital_operation_definition(definition)
+
+
+def get_capital_operation(strategy_id: str) -> CapitalOperationDefinition:
+    try:
+        return CAPITAL_OPERATION_REGISTRY[strategy_id]
+    except KeyError as exc:
+        raise KeyError(f"unknown capital_operation_id: {strategy_id}") from exc
+
+
+def list_capital_operations(status: str | None = None) -> tuple[CapitalOperationDefinition, ...]:
+    if status is not None and status not in CAPITAL_OPERATION_STATUSES:
+        raise ValueError(f"unsupported capital operation status: {status}")
+    definitions = tuple(CAPITAL_OPERATION_REGISTRY.values())
+    if status is None:
+        return definitions
+    return tuple(item for item in definitions if item.status == status)
 
 
 def _strategy(
@@ -269,3 +494,4 @@ def list_strategies(status: str | None = None) -> tuple[StrategyDefinition, ...]
 
 
 validate_registry()
+validate_capital_operation_registry()

@@ -380,12 +380,16 @@ async function loadDashboard() {
     var ibkrReadonlyPreflightPromise = api("/api/ibkr-readonly-preflight/" + currentPortfolio).catch(function(err) {
       return buildIbkrReadonlyPreflightErrorPayload(err);
     });
+    var capitalOperationPromise = api("/api/capital-operations/" + currentPortfolio).catch(function(err) {
+      return buildCapitalOperationErrorPayload(err);
+    });
     var d = await api("/api/dashboard/" + currentPortfolio + "?days=90");
     var shadowAudit = await shadowAuditPromise;
     var stage95Summary = await stage95SummaryPromise;
     var stage95Admission = await stage95AdmissionPromise;
     var multiStrategyShadow = await multiStrategyShadowPromise;
     var ibkrReadonlyPreflight = await ibkrReadonlyPreflightPromise;
+    var capitalOperation = await capitalOperationPromise;
 
     document.getElementById("stat-nav").textContent = d.currency + formatNum(d.current_nav);
 
@@ -403,6 +407,7 @@ async function loadDashboard() {
     renderRiskEvents(d.risk_events);
     renderObservationOverview(d.observation_overview, d.currency);
     renderStage95ShadowAudit(shadowAudit, stage95Summary, stage95Admission, d.currency, multiStrategyShadow, ibkrReadonlyPreflight);
+    renderCapitalOperationAudit(capitalOperation, d.currency);
     renderCoreObservationHistory(d.core_observation, d.currency);
     renderBrokerSync(d.broker_sync, d.currency, d.core_observation);
     renderShadowRun(d.shadow_run);
@@ -1040,6 +1045,77 @@ function buildIbkrReadonlyPreflightErrorPayload(err) {
       human_review_required: true,
     },
   };
+}
+
+function buildCapitalOperationErrorPayload(err) {
+  return {
+    status: "UNAVAILABLE",
+    requires_attention: true,
+    readonly: true,
+    trading_disabled: true,
+    live_execution_allowed: false,
+    live_leverage_approved: false,
+    warnings: [err && err.message ? err.message : t("capitalOperationsApiUnavailable")],
+    capital_operation_shadow: { status: "UNAVAILABLE", capital_summary: null, strategies: {}, risk_assessment: { blockers: [] } },
+  };
+}
+
+function renderCapitalOperationAudit(payload, currencySymbol) {
+  var el = document.getElementById("capital-operation-audit");
+  if (!el) return;
+  var report = payload && payload.capital_operation_shadow;
+  if (!report) report = { status: "UNAVAILABLE", capital_summary: null, strategies: {}, risk_assessment: { blockers: [] } };
+  var status = String(payload.status || report.status || "UNAVAILABLE").toUpperCase();
+  var level = status === "OBSERVED" ? "healthy" : (status === "ATTENTION" || status === "STALE" ? "warning" : "critical");
+  var summary = report.capital_summary || {};
+  var risk = report.risk_assessment || {};
+  var strategies = report.strategies || {};
+  var symbols = { FREE: "capitalFree", ALLOCATED: "capitalAllocated", ENCUMBERED: "capitalEncumbered", FROZEN: "capitalFrozen", SETTLED: "capitalSettled" };
+  var capitalStates = ["FREE", "ALLOCATED", "ENCUMBERED", "FROZEN", "SETTLED"];
+  var metrics = capitalStates.map(function(state) {
+    var value = summary[state.toLowerCase()];
+    return '<div class="stage95-summary-metric"><span>' + esc(t(symbols[state])) + '</span><strong>' +
+      esc(value == null ? "--" : (currencySymbol || "$") + formatNum(value)) + '</strong></div>';
+  }).join("");
+  var rows = Object.keys(strategies).sort().map(function(strategyId) {
+    var item = strategies[strategyId] || {};
+    var blockers = Array.isArray(item.blockers) ? item.blockers : [];
+    var strategyStatus = String(item.status || "UNAVAILABLE").toUpperCase();
+    var strategyLevel = strategyStatus === "OBSERVED" ? "healthy" : (strategyStatus === "PASS" || strategyStatus === "WARNING" || strategyStatus === "STALE" || strategyStatus === "ATTENTION" ? "warning" : "critical");
+    return '<div class="capital-operation-row">' +
+      '<div class="capital-operation-name"><strong>' + esc(strategyId) + '</strong><span class="badge ' + brokerBadgeClass(strategyLevel) + '">' + esc(strategyStatus) + '</span></div>' +
+      '<span>' + esc(item.economic_pnl == null ? "--" : (currencySymbol || "$") + formatNum(item.economic_pnl)) + '</span>' +
+      '<span>' + esc(item.settled_economic_pnl == null ? "--" : (currencySymbol || "$") + formatNum(item.settled_economic_pnl)) + '</span>' +
+      '<span>' + esc(item.unrealized_pnl == null ? "--" : (currencySymbol || "$") + formatNum(item.unrealized_pnl)) + '</span>' +
+      '<span>' + esc(blockers.length ? String(blockers.length) : "0") + '</span>' +
+    '</div>';
+  }).join("");
+  var blockerItems = (Array.isArray(risk.blockers) ? risk.blockers : []).map(function(item) {
+    return '<div class="shadow-run-warning">' + esc(item.code || "risk_blocker") + ': ' + esc(item.message || "") + '</div>';
+  });
+  Object.keys(strategies).forEach(function(strategyId) {
+    var strategyBlockers = strategies[strategyId] && Array.isArray(strategies[strategyId].blockers) ? strategies[strategyId].blockers : [];
+    strategyBlockers.forEach(function(item) {
+      blockerItems.push('<div class="shadow-run-warning">' + esc(strategyId + " / " + (item.code || "blocker")) + ': ' + esc(item.message || "") + '</div>');
+    });
+  });
+  (payload.warnings || report.warnings || []).forEach(function(item) {
+    blockerItems.push('<div class="shadow-run-warning">' + esc(String(item)) + '</div>');
+  });
+
+  el.innerHTML = '<section class="stage95-section capital-operation-card level-' + level + '">' +
+    '<div class="stage95-summary-head"><div><div class="stage95-section-title">' + esc(t("capitalOperationsTitle")) + '</div>' +
+    '<div class="stage95-summary-subtitle">' + esc(t("capitalOperationsStatus")) + ': ' + esc(status) + ' · ' + esc(t("stage95Age")) + ': ' + esc(formatAgeHours(payload.age_hours)) + '</div></div>' +
+    '<span class="badge ' + brokerBadgeClass(level) + '">' + esc(status) + '</span></div>' +
+    '<div class="stage95-banner blocked"><div class="stage95-banner-title">' + esc(t("capitalOperationsReadonly")) + '</div>' +
+    '<div class="stage95-banner-text">' + esc(t("capitalOperationsSplitNote")) + '</div></div>' +
+    '<div class="capital-operation-heading">' + esc(t("capitalLedgerTitle")) + '</div>' +
+    '<div class="stage95-summary-grid capital-operation-metrics">' + metrics + '</div>' +
+    '<div class="capital-operation-heading">' + esc(t("capitalOperationStrategies")) + '</div>' +
+    '<div class="capital-operation-table-wrap"><div class="capital-operation-row capital-operation-header"><span>' + esc(t("multiStrategyStrategy")) + '</span><span>' + esc(t("capitalEconomicPnl")) + '</span><span>' + esc(t("capitalSettledPnl")) + '</span><span>' + esc(t("capitalUnrealizedPnl")) + '</span><span>' + esc(t("stage95AdmissionBlockers")) + '</span></div>' +
+    (rows || '<div class="stage95-empty">' + esc(t("capitalOperationsMissing")) + '</div>') + '</div>' +
+    (blockerItems.length ? '<div class="shadow-run-warnings stage95-warnings"><div class="capital-operation-heading">' + esc(t("capitalRiskBlockers")) + '</div>' + blockerItems.slice(0, 12).join("") + '</div>' : '') +
+    '<div class="broker-sync-overall-note">' + esc(t("capitalOperationsReadonlyHint")) + '</div></section>';
 }
 
 function renderStage95ShadowAudit(auditData, summaryData, admissionData, currencySymbol, multiStrategyData, ibkrReadonlyPreflightData) {

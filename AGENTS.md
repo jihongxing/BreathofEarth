@@ -1,10 +1,8 @@
 # AGENTS.md
 
-## gstack Skills Configuration
+## Browser tools
 
-Use `/browse` from gstack for all web browsing. Never use `mcp__claude-in-chrome__*` tools.
-
-Available skills: `/office-hours`, `/plan-ceo-review`, `/plan-eng-review`, `/plan-design-review`, `/design-consultation`, `/design-shotgun`, `/design-html`, `/review`, `/ship`, `/land-and-deploy`, `/canary`, `/benchmark`, `/browse`, `/connect-chrome`, `/qa`, `/qa-only`, `/design-review`, `/setup-browser-cookies`, `/setup-deploy`, `/retro`, `/investigate`, `/document-release`, `/codex`, `/cso`, `/autoplan`, `/plan-devex-review`, `/devex-review`, `/careful`, `/freeze`, `/guard`, `/unfreeze`, `/gstack-upgrade`, `/learn`.
+实际浏览器任务只用 ego lite（`ego-browser skill`），不可用时说明，不自动切换；用户当次明确指定其他工具时例外。普通搜索及现有测试脚本、CI 不变。不使用 `mcp__claude-in-chrome__*`。
 
 ## Project Canon
 

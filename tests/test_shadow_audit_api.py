@@ -28,6 +28,16 @@ def _client_with_admin():
     return client, db_path, {"Authorization": f"Bearer {token}"}
 
 
+def _freeze_shadow_route_clock(monkeypatch):
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = datetime(2026, 6, 23, 10, 2, tzinfo=timezone.utc)
+            return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+    monkeypatch.setattr(shadow_audit_routes, "datetime", FrozenDateTime)
+
+
 def test_build_shadow_audit_payload_reads_latest_reports(tmp_path):
     (tmp_path / "latest_shadow_sync.json").write_text(
         json.dumps(
@@ -62,7 +72,11 @@ def test_build_shadow_audit_payload_reads_latest_reports(tmp_path):
         encoding="utf-8",
     )
 
-    payload = shadow_audit_routes.build_shadow_audit_payload("us", shadow_dir=tmp_path)
+    payload = shadow_audit_routes.build_shadow_audit_payload(
+        "us",
+        shadow_dir=tmp_path,
+        now=datetime(2026, 6, 23, 10, 2, tzinfo=timezone.utc),
+    )
 
     assert payload["status"] == "ATTENTION"
     assert payload["level"] == "warning"
@@ -112,6 +126,7 @@ def test_shadow_audit_api_requires_login_and_returns_readonly_payload(monkeypatc
         encoding="utf-8",
     )
     monkeypatch.setattr(shadow_audit_routes, "DEFAULT_SHADOW_DIR", tmp_path)
+    _freeze_shadow_route_clock(monkeypatch)
     client, db_path, headers = _client_with_admin()
     try:
         unauthorized = client.get("/api/shadow-audit/us")
@@ -545,6 +560,7 @@ def test_ibkr_readonly_preflight_api_requires_login_and_returns_readonly_payload
         encoding="utf-8",
     )
     monkeypatch.setattr(shadow_audit_routes, "DEFAULT_SHADOW_DIR", tmp_path)
+    _freeze_shadow_route_clock(monkeypatch)
     client, db_path, headers = _client_with_admin()
     try:
         unauthorized = client.get("/api/ibkr-readonly-preflight/us")

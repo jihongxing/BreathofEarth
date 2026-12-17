@@ -160,3 +160,47 @@ def test_ibkr_readonly_preflight_i18n_and_styles_are_present():
         assert i18n_js.count(key) >= 2
 
     assert ".ibkr-preflight-panel" in style_css
+
+
+def test_capital_operation_panel_requests_readonly_api_and_renders_separate_ledgers():
+    app_js = _text(FRONTEND / "app.js")
+    index_html = _text(FRONTEND / "index.html")
+    i18n_js = _text(FRONTEND / "i18n.js")
+    style_css = _text(FRONTEND / "style.css")
+    body = _function_body(app_js, "renderCapitalOperationAudit", "renderStage95ShadowAudit")
+
+    assert 'api("/api/capital-operations/" + currentPortfolio)' in app_js
+    assert 'id="capital-operation-audit"' in index_html
+    assert "capitalSummary" not in body
+    assert "capital_summary" in body
+    assert "capitalFree" in body
+    assert "capitalEncumbered" in body
+    assert "economic_pnl" in body
+    assert "settled_economic_pnl" in body
+    assert "unrealized_pnl" in body
+    assert "capitalRiskBlockers" in body
+    assert "capitalOperationsReadonlyHint" in body
+
+    for key in (
+        "capitalOperationsTitle",
+        "capitalOperationsStatus",
+        "capitalOperationsReadonly",
+        "capitalOperationsSplitNote",
+        "capitalOperationsReadonlyHint",
+        "capitalFree",
+        "capitalAllocated",
+        "capitalEncumbered",
+        "capitalFrozen",
+        "capitalSettled",
+        "capitalEconomicPnl",
+        "capitalSettledPnl",
+        "capitalUnrealizedPnl",
+        "capitalRiskBlockers",
+    ):
+        assert i18n_js.count(key) >= 2
+
+    assert ".capital-operation-card" in style_css
+    assert ".capital-operation-row" in style_css
+    forbidden_fragments = ["<button", "<input", "<select", "<textarea", "onclick", "place_order", "cancel_order"]
+    for fragment in forbidden_fragments:
+        assert fragment not in body

@@ -29,6 +29,7 @@ SCHEMA_ALPHA_PATH = Path(__file__).parent / "schema_alpha.sql"
 SCHEMA_BROKER_SYNC_PATH = Path(__file__).parent / "schema_broker_sync.sql"
 SCHEMA_SHADOW_RUN_PATH = Path(__file__).parent / "schema_shadow_run.sql"
 SCHEMA_BROKER_EXECUTION_PATH = Path(__file__).parent / "schema_broker_execution.sql"
+SCHEMA_CAPITAL_OPERATIONS_PATH = Path(__file__).parent / "schema_capital_operations.sql"
 
 
 class Database:
@@ -71,6 +72,9 @@ class Database:
             # 加载券商执行审计扩展表
             if SCHEMA_BROKER_EXECUTION_PATH.exists():
                 conn.executescript(SCHEMA_BROKER_EXECUTION_PATH.read_text(encoding="utf-8"))
+            # 加载隔离的资本运营账本。 / Load the isolated capital operations ledger.
+            if SCHEMA_CAPITAL_OPERATIONS_PATH.exists():
+                conn.executescript(SCHEMA_CAPITAL_OPERATIONS_PATH.read_text(encoding="utf-8"))
 
     def _table_exists(self, conn, table_name: str) -> bool:
         row = conn.execute(
